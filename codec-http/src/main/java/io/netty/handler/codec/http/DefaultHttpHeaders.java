@@ -19,9 +19,9 @@ import io.netty.handler.codec.CharSequenceValueConverter;
 import io.netty.handler.codec.DateFormatter;
 import io.netty.handler.codec.DefaultHeaders;
 import io.netty.handler.codec.DefaultHeaders.NameValidator;
-import io.netty.handler.codec.DefaultHeadersImpl;
 import io.netty.handler.codec.HeadersUtils;
 import io.netty.handler.codec.ValueConverter;
+import io.netty.util.HashingStrategy;
 
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -35,6 +35,7 @@ import java.util.Set;
 
 import static io.netty.util.AsciiString.CASE_INSENSITIVE_HASHER;
 import static io.netty.util.AsciiString.CASE_SENSITIVE_HASHER;
+import static io.netty.util.internal.ObjectUtil.checkNotNull;
 
 /**
  * Default implementation of {@link HttpHeaders}.
@@ -78,7 +79,7 @@ public class DefaultHttpHeaders extends HttpHeaders {
     }
 
     protected DefaultHttpHeaders(boolean validate, NameValidator<CharSequence> nameValidator) {
-        this(new DefaultHeadersImpl<CharSequence, CharSequence>(
+        this(new ValidatingHeaders(
                 CASE_INSENSITIVE_HASHER,
                 HeaderValueConverter.INSTANCE,
                 nameValidator,
@@ -393,6 +394,53 @@ public class DefaultHttpHeaders extends HttpHeaders {
             if (index != -1) {
                 throw new IllegalArgumentException("a header value contains prohibited character 0x" +
                         Integer.toHexString(value.charAt(index)) + " at index " + index + '.');
+            }
+        }
+    }
+
+    /**
+     * Validates every value given to {@code setObject}, which {@link DefaultHeaders} in netty-codec 4.1.84
+     * does not (GHSA-hh82-3pmq-7frp, fixed upstream in netty-codec by fe18adff).
+     */
+    private static final class ValidatingHeaders
+            extends DefaultHeaders<CharSequence, CharSequence, ValidatingHeaders> {
+        ValidatingHeaders(HashingStrategy<CharSequence> nameHashingStrategy,
+                          ValueConverter<CharSequence> valueConverter, NameValidator<CharSequence> nameValidator,
+                          int arraySizeHint, ValueValidator<CharSequence> valueValidator) {
+            super(nameHashingStrategy, valueConverter, nameValidator, arraySizeHint, valueValidator);
+        }
+
+        @Override
+        public ValidatingHeaders setObject(CharSequence name, Iterable<?> values) {
+            checkNotNull(values, "values");
+            List<CharSequence> converted = new ArrayList<CharSequence>();
+            for (Object v: values) {
+                if (v == null) {
+                    break;
+                }
+                converted.add(fromObject(name, v));
+            }
+            return set(name, converted);
+        }
+
+        @Override
+        public ValidatingHeaders setObject(CharSequence name, Object... values) {
+            checkNotNull(values, "values");
+            List<CharSequence> converted = new ArrayList<CharSequence>(values.length);
+            for (Object v: values) {
+                if (v == null) {
+                    break;
+                }
+                converted.add(fromObject(name, v));
+            }
+            return set(name, converted);
+        }
+
+        private CharSequence fromObject(CharSequence name, Object value) {
+            try {
+                return valueConverter().convertObject(checkNotNull(value, "value"));
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException("Failed to convert object value for header '" + name + '\'', e);
             }
         }
     }
