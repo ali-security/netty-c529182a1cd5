@@ -41,7 +41,7 @@ public class MixedTest {
 
     @Test
     public void mixedFileUploadRefCnt() throws IOException {
-        MixedFileUpload upload = new MixedFileUpload("foo", "foo", "foo", "UTF-8", CharsetUtil.UTF_8, 0, 100);
+        MixedFileUpload upload = new MixedFileUpload("foo", "foo", "text/plain", "UTF-8", CharsetUtil.UTF_8, 0, 100);
         Assertions.assertEquals(1, upload.refCnt());
         upload.retain();
         Assertions.assertEquals(2, upload.refCnt());
